@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Back Order TSIT</title>
+    <style>
+        :root { --primary: #1e40af; --success: #16a34a; --warning: #ea580c; --bg: #f1f5f9; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 15px; background-color: var(--bg); color: #334155; }
+        
+        .header-section { 
+            background: white; padding: 20px; border-radius: 15px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; 
+            text-align: center; border-top: 6px solid var(--primary); 
+        }
+        h2 { margin: 0; color: #1e293b; font-size: 24px; letter-spacing: 0.5px; }
+        .update-date { color: #dc2626; font-weight: bold; margin-top: 8px; font-size: 1.1em; }
+        
+        .search-container { position: sticky; top: 0; z-index: 100; background: var(--bg); padding: 10px 0; }
+        .search-bar { 
+            width: 100%; max-width: 600px; padding: 15px 25px; 
+            border: 2px solid #cbd5e1; border-radius: 30px; 
+            font-size: 16px; outline: none; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            transition: all 0.2s;
+        }
+        .search-bar:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(30, 64, 175, 0.1); }
+        
+        .table-container { background: white; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); overflow: auto; max-height: 70vh; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
+        thead th { position: sticky; top: 0; padding: 15px; color: white; font-weight: 600; z-index: 10; text-align: center; }
+        
+        .head-main { background-color: #334155; }
+        .head-stock { background-color: var(--success); }
+        .head-price { background-color: var(--warning); }
+        
+        tbody td { padding: 12px 15px; border-bottom: 1px solid #f1f5f9; text-align: center; }
+        tbody tr:nth-child(even) { background-color: #f8fafc; }
+        tbody tr:hover { background-color: #eff6ff; }
+        
+        .item-code { font-weight: bold; color: var(--primary); font-family: 'Courier New', monospace; }
+        .backorder-num { color: #dc2626; font-weight: bold; font-size: 15px; }
+        .stock-badge { background: #dcfce7; color: var(--success); padding: 4px 10px; border-radius: 6px; font-weight: bold; border: 1px solid #bbf7d0; }
+        .price-val { font-weight: 500; color: #475569; }
+        
+        #status { font-size: 13px; margin-top: 10px; color: #64748b; font-style: italic; }
+        .no-data { padding: 40px; text-align: center; color: #94a3b8; font-size: 16px; }
+    </style>
+</head>
+<body>
+
+<div class="header-section">
+    <h2>📦 Stock Back Order TSIT</h2>
+    <div id="data-date" class="update-date">...</div>
+    <div id="status">⏳ กำลังโหลดฐานข้อมูล...</div>
+</div>
+
+<div class="search-container" style="text-align: center;">
+    <input type="text" id="searchInput" class="search-bar" oninput="doSearch()" placeholder="🔍 ค้นหารหัสสินค้า (ITEM) ที่นี่...">
+</div>
+
+<div class="table-container">
+    <table id="stockTable">
+        <thead>
+            <tr>
+                <th class="head-main">ITEM</th>
+                <th class="head-main">DESCRIPTION</th>
+                <th class="head-main">NEW PART</th>
+                <th class="head-main">REMARK</th>
+                <th class="head-stock">ยอดค้างรับ</th>
+                <th class="head-stock">เหลือในคลัง</th>
+                <th class="head-price">ราคาขายเอเย่น</th>
+                <th class="head-price">ราคาขายดีลเลอร์</th>
+                <th class="head-price">ราคาขายยูสเซอร์</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody">
+            <tr><td colspan="9" class="no-data">กำลังจัดเตรียมตาราง...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<script>
+    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ2_pWHbEU_C5-fxA-ZZDuaJcs-QqJ7kOYBLF8AsKPUdWinS81Bd-VsY36SjeFV6qqTA9nZa-57AUbn/pub?output=csv';
+    let masterData = []; // เก็บข้อมูลทั้งหมดไว้ในตัวแปรเดียว
+
+    async function loadData() {
+        try {
+            const response = await fetch(CSV_URL);
+            const data = await response.text();
+            const lines = data.split(/\r?\n/).filter(l => l.trim() !== "");
+            
+            // ดึงวันที่อัพเดทจากบรรทัดแรก (คอลัมน์ที่ 8)
+            const firstLine = lines[0].split(',');
+            document.getElementById('data-date').innerText = "อัพเดทข้อมูล ณ วันที่: " + (firstLine[7] || '-');
+
+            // เริ่มเก็บข้อมูลตั้งแต่บรรทัดที่ 3
+            masterData = lines.slice(2).map(row => parseCSV(row));
+            
+            document.getElementById('status').innerText = `✅ โหลดสำเร็จ ${masterData.length.toLocaleString()} รายการ`;
+            
+            // แสดงผลเริ่มต้น (100 แถวแรก)
+            renderTable(masterData.slice(0, 100));
+        } catch (e) {
+            document.getElementById('status').innerText = '❌ เกิดข้อผิดพลาดในการโหลดข้อมูล';
+            console.error(e);
+        }
+    }
+
+    function renderTable(dataList) {
+        const tableBody = document.getElementById('tableBody');
+        if (dataList.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="9" class="no-data">❌ ไม่พบรหัสสินค้าที่ค้นหา</td></tr>';
+            return;
+        }
+
+        let rowsHtml = '';
+        for (let i = 0; i < dataList.length; i++) {
+            const d = dataList[i];
+            rowsHtml += `<tr>
+                <td class="item-code">${d[0] || '-'}</td>
+                <td style="text-align:left">${d[1] || '-'}</td>
+                <td>${d[2] || '-'}</td>
+                <td>${d[3] || '-'}</td>
+                <td class="backorder-num">${d[4] || '0'}</td>
+                <td><span class="stock-badge">${d[5] || '0'}</span></td>
+                <td class="price-val">${d[6] || '-'}</td>
+                <td class="price-val">${d[7] || '-'}</td>
+                <td class="price-val">${d[8] || '-'}</td>
+            </tr>`;
+        }
+        tableBody.innerHTML = rowsHtml;
+    }
+
+    // ฟังก์ชันค้นหาแบบความไวสูง
+    function doSearch() {
+        const query = document.getElementById("searchInput").value.trim().toUpperCase();
+        
+        if (!query) {
+            renderTable(masterData.slice(0, 100));
+            return;
+        }
+
+        // ค้นหาเฉพาะในคอลัมน์ ITEM เท่านั้นเพื่อความเร็วสูงสุด
+        const filtered = masterData.filter(item => {
+            return item[0] && item[0].toUpperCase().includes(query);
+        });
+
+        // แสดงผลสูงสุด 200 รายการแรกที่ค้นหาเจอ (ป้องกัน Browser ค้าง)
+        renderTable(filtered.slice(0, 200));
+    }
+
+    // ฟังก์ชันอ่าน CSV แบบรองรับฟันหนู
+    function parseCSV(row) {
+        const result = [];
+        let curr = "";
+        let inQuotes = false;
+        for (let i = 0; i < row.length; i++) {
+            const char = row[i];
+            if (char === '"' && row[i+1] === '"') { curr += '"'; i++; }
+            else if (char === '"') { inQuotes = !inQuotes; }
+            else if (char === ',' && !inQuotes) { result.push(curr.trim()); curr = ""; }
+            else { curr += char; }
+        }
+        result.push(curr.trim());
+        return result;
+    }
+
+    loadData();
+</script>
+
+</body>
+</html>
